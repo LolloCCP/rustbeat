@@ -46,6 +46,17 @@ every song"). That uses undocumented lines of Soloist's settings, which an updat
 Lists start through Spotify Connect's own, undocumented, commands, so the Spotify app sees the same list and can go on
 with it; without them only the chosen song plays. Pressing play in Rustbeat takes over from another device.
 
+## SoundCloud
+
+Type `/sc` and a song's name in the search to look on SoundCloud; clicking a result pauses Spotify and plays it. This needs
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) (`winget install yt-dlp`), which finds and downloads the song, as SoundCloud
+only gives API keys to paid Artist Pro accounts.
+
+> **Notice:** downloading from SoundCloud this way is against SoundCloud's terms of use; use it at your own risk. yt-dlp
+> stops working when SoundCloud changes its site (`winget upgrade yt-dlp` fixes that). SoundCloud songs play one at a
+> time: they can't be queued, liked, added to playlists or played in a Jam, and they have no lyrics. Only the last one is
+> kept on disk.
+
 ## Your library
 
 The heart on a song, in the player and in Now Playing adds it to Liked Songs. The button next to it adds the song to one of

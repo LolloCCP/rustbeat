@@ -32,7 +32,7 @@ const ALBUM: &str = "local:album:";
 const SEARCH: &str = "local:search:";
 /// How soon the end of a song is noticed.
 // shortcut: that is also the gap between two songs, hand the next one to rodio early if it bothers.
-const END_CHECK: Duration = Duration::from_millis(30);
+pub const END_CHECK: Duration = Duration::from_millis(30);
 /// Albums on the home page; the library on the left has all of them.
 const SHELF: usize = 40;
 /// Files that can't be played in a row before giving up.
@@ -178,19 +178,7 @@ pub async fn run(rx: &mut mpsc::UnboundedReceiver<Cmd>, emit: &Emit, cache: &Cac
             },
         }
     };
-    let mut player = Player {
-        songs,
-        emit: emit.clone(),
-        shared: shared.clone(),
-        sequence: Sequence::default(),
-        sink: None,
-        stream: None,
-        now: String::new(),
-        from: Duration::ZERO,
-        repeat_song: false,
-        volume: cache.volume().unwrap_or(u16::MAX / 2),
-        queue_shown: false,
-    };
+    let mut player = Player { songs, ..Player::new(emit.clone(), shared.clone(), cache.volume().unwrap_or(u16::MAX / 2)) };
     let pictures = Arc::new(Semaphore::new(PICTURES));
     emit(Event::Player(String::new()));
     emit(Event::Jam(None));
@@ -240,7 +228,7 @@ pub async fn run(rx: &mut mpsc::UnboundedReceiver<Cmd>, emit: &Emit, cache: &Cac
     }
 }
 
-struct Player {
+pub struct Player {
     songs: Vec<Song>,
     emit: Emit,
     shared: Arc<Shared>,
@@ -257,6 +245,17 @@ struct Player {
 }
 
 impl Player {
+    pub fn new(emit: Emit, shared: Arc<Shared>, volume: u16) -> Self {
+        Player { songs: vec![], emit, shared, sequence: Sequence::default(), sink: None, stream: None, now: String::new(), from: Duration::ZERO, repeat_song: false, volume, queue_shown: false }
+    }
+
+    /// Plays a file from outside the music folder, by itself; a `cover.jpg` next to it is its cover.
+    pub fn play_file(&mut self, path: String, title: String, artist: String, duration_ms: u32) {
+        self.songs = vec![Song { path: path.clone(), title, artist, duration_ms, ..Default::default() }];
+        let first = self.sequence.start(vec![path], "");
+        self.play(first);
+    }
+
     fn show_start(&self, dir: &Path) {
         let albums = albums(&self.songs);
         if albums.is_empty() {
@@ -380,7 +379,7 @@ impl Player {
         (self.emit)(Event::Stopped);
     }
 
-    fn follow_up(&mut self) {
+    pub fn follow_up(&mut self) {
         if !self.sink.as_ref().is_some_and(Sink::empty) {
             return;
         }
@@ -419,7 +418,7 @@ impl Player {
         self.show_position();
     }
 
-    fn command(&mut self, cmd: Cmd) {
+    pub fn command(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Browse { title, uri } => self.show(title, &uri),
             Cmd::Liked => self.show("My files".into(), ALL),
@@ -577,8 +576,7 @@ mod tests {
         let events = Arc::new(Mutex::new(Vec::new()));
         let emit: Emit = { let events = events.clone(); Arc::new(move |e| events.lock().unwrap().push(e)) };
         let shared = Arc::new(Shared::new(Settings::default()));
-        let player = Player { songs, emit, shared, sequence: Sequence::default(), sink: None, stream: None, now: String::new(), from: Duration::ZERO, repeat_song: false, volume: u16::MAX / 2, queue_shown: false };
-        (player, events)
+        (Player { songs, ..Player::new(emit, shared, u16::MAX / 2) }, events)
     }
 
     #[tokio::test]

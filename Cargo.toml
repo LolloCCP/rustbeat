@@ -27,7 +27,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 http = "1"
 rand = "0.9"
 # The versions librespot uses too.
-rodio = { version = "0.21", default-features = false, features = ["playback", "flac", "mp3", "vorbis"] }
+rodio = { version = "0.21", default-features = false, features = ["playback", "flac", "mp3", "vorbis", "mp4"] }
 serde_json = "1"
 symphonia = { version = "0.5", default-features = false, features = ["flac", "mp3", "ogg", "vorbis"] }
 socket2 = { version = "0.6", features = ["all"] }

@@ -15,6 +15,7 @@ mod resample;
 mod sequence;
 mod settings;
 mod soloist;
+mod soundcloud;
 mod updater;
 
 use std::{

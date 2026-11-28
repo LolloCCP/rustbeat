@@ -45,6 +45,7 @@ use crate::{
     settings::Shared,
     people::{self, Profile},
     soloist,
+    soundcloud,
 };
 
 const CHUNK: usize = 100;
@@ -237,7 +238,13 @@ pub enum End {
     Lost,
 }
 
-pub async fn run(mut rx: mpsc::UnboundedReceiver<Cmd>, emit: Emit, data_dir: PathBuf, shared: Arc<Shared>) {
+pub async fn run(rx: mpsc::UnboundedReceiver<Cmd>, emit: Emit, data_dir: PathBuf, shared: Arc<Shared>) {
+    let (tx, inner) = mpsc::unbounded_channel();
+    // One task, as the sound card's stream can't move between threads.
+    tokio::join!(soundcloud::between(rx, tx, emit.clone(), data_dir.clone(), shared.clone()), serve(inner, emit, data_dir, shared));
+}
+
+async fn serve(mut rx: mpsc::UnboundedReceiver<Cmd>, emit: Emit, data_dir: PathBuf, shared: Arc<Shared>) {
     // shortcut: the reusable login is a plain file in the user's profile,
     // move it to Windows Credential Manager if other people use this account.
     let cache = match Cache::new(Some(&data_dir), Some(&data_dir), None, None) {
