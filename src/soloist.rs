@@ -377,7 +377,9 @@ pub async fn run(
                     Some(cmd) => cmd,
                 };
                 let Some(cmd) = library.handle(cmd) else { continue };
-                if player.jam.is_some() {
+                if let Cmd::LeaveJam = cmd {
+                    tokio::spawn(crate::backend::leave_jam(library.session.clone(), player.jam.clone(), emit.clone()));
+                } else if player.jam.is_some() {
                     player.jam_command(cmd).await;
                 } else if let Err(e) = player.shared_command(cmd, &connect, library).await {
                     log::warn!("connect: {e}");
@@ -853,7 +855,7 @@ mod tests {
         let (mut p, sent, events) = player().await;
         p.event(&json!({ "type": "track_changed", "item": song("a") })).await;
         settled(&sent).await;
-        let jam = Jam { names: vec!["A".into(), "B".into()], link: String::new() };
+        let jam = Jam { names: vec!["A".into(), "B".into()], ..Default::default() };
         p.set_jam(Some(jam.clone()));
         p.set_jam(Some(jam));
         // A song someone else added is neither skipped nor followed by one of ours.

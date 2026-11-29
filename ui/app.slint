@@ -163,6 +163,7 @@ export component App inherits Window {
     in property <int> bitrate;
     in property <bool> normalise;
     in property <bool> tray;
+    in property <bool> autoplay;
     in property <bool> updates;
     in property <bool> gpu;
     in property <bool> links;
@@ -184,6 +185,10 @@ export component App inherits Window {
     in property <[string]> jam;
     in property <string> jam-link;
     in-out property <bool> jam-open;
+    in property <bool> jam-host;
+    // Both sides of the player bar, as wide, so the buttons between stay centred. 296px fits five buttons and the volume, and leaves the play buttons room at the narrowest window.
+    property <length> bar-side: max(296px, root.width * 0.24);
+    callback leave-jam();
     callback copy-jam-link();
     in property <bool> soloist-here;
     in property <bool> soloist-has-key;
@@ -261,6 +266,7 @@ export component App inherits Window {
     callback set-bitrate(int);
     callback set-normalise(bool);
     callback set-tray(bool);
+    callback set-autoplay(bool);
     callback set-updates(bool);
     callback set-tint(float);
     callback set-motion(bool);
@@ -492,7 +498,7 @@ export component App inherits Window {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 VerticalLayout { alignment: center; Icon { glyph: "\u{e80f}"; label: "Home"; on: root.home-open && !root.settings-open && root.people-title == ""; size: 18px; clicked => { root.go-home(); } } }
-                if !root.offline: VerticalLayout { alignment: center; Icon { glyph: "\u{e716}"; label: "Friends"; on: root.home-open && !root.settings-open && root.people-title != "" && !root.people-uri.starts-with("spotify:artist:"); size: 18px; clicked => { root.people(""); } } }
+                if !root.offline: VerticalLayout { alignment: center; Icon { glyph: "\u{e716}"; label: "Friends"; on: root.home-open && !root.settings-open && root.people-title != "" && !root.people-uri.starts-with("spotify:artist:"); size: 18px; clicked => { if (self.on) { root.go-back(); } else { root.people(""); } } } }
                 VerticalLayout {
                     width: min(480px, root.width * 0.42);
                     alignment: center;
@@ -665,6 +671,8 @@ export component App inherits Window {
                                 set-bitrate(v) => { root.set-bitrate(v); }
                                 set-normalise(v) => { root.set-normalise(v); }
                                 set-tray(v) => { root.set-tray(v); }
+                                autoplay: root.autoplay;
+                                set-autoplay(v) => { root.set-autoplay(v); }
                                 set-updates(v) => { root.set-updates(v); }
                                 set-tint(v) => { root.set-tint(v); }
                                 set-motion(v) => { root.set-motion(v); }
@@ -721,7 +729,7 @@ export component App inherits Window {
                     padding: 13px;
                     spacing: 16px;
                     HorizontalLayout {
-                        width: max(240px, root.width * 0.24);
+                        width: root.bar-side;
                         spacing: 14px;
                         open-cover := TouchArea {
                             width: 66px;
@@ -773,17 +781,18 @@ export component App inherits Window {
                         Timeline { progress: root.progress; elapsed: root.elapsed; total: root.total; seek(v) => { root.seek(v); } }
                     }
                     HorizontalLayout {
-                        width: max(240px, root.width * 0.24);
+                        width: root.bar-side;
                         spacing: 4px;
                         alignment: end;
                         if !root.offline: VerticalLayout { alignment: center; Icon { glyph: "\u{e7f6}"; label: root.jam.length > 0 ? "Jam, " + root.jam.length + " listening" : "Jam"; on: root.jam.length > 0; clicked => { root.jam-open = !root.jam-open; } } }
                         VerticalLayout { alignment: center; Icon { glyph: "\u{e8bd}"; label: "Open lyrics"; clicked => { root.lyrics-open = true; root.now-playing = true; } } }
                         VerticalLayout { alignment: center; Icon { glyph: "\u{e740}"; label: "Full screen cover"; clicked => { root.lyrics-open = false; root.karaoke = false; root.now-playing = true; root.enter-fullscreen(); } } }
-                        VerticalLayout { alignment: center; Icon { glyph: "\u{e8fd}"; label: "Up next"; on: root.list-shown && root.list-title == "Up next"; clicked => { root.show-list("", ""); root.queue(); } } }
+                        VerticalLayout { alignment: center; Icon { glyph: "\u{e8fd}"; label: "Up next"; on: root.list-shown && root.list-title == "Up next"; clicked => { if (self.on) { root.go-back(); } else { root.show-list("", ""); root.queue(); } } } }
                         if root.width >= 1160px: VerticalLayout { alignment: center; Icon { glyph: "\u{e90d}"; label: root.panel-open ? "Close the now playing panel" : "Open the now playing panel"; on: root.panel-shown; clicked => { root.panel-open = !root.panel-open; } } }
                         Text { width: 26px; text: root.volume <= 0 ? "\u{e74f}" : "\u{e767}"; font-family: Theme.icons; color: Theme.dim; vertical-alignment: center; horizontal-alignment: right; }
                         VerticalLayout {
-                            width: 104px;
+                            min-width: 64px;
+                            preferred-width: 104px;
                             alignment: center;
                             Bar { value: root.volume; label: "Volume"; live: true; commit(v) => { root.set-volume(v); } }
                         }
@@ -901,12 +910,22 @@ export component App inherits Window {
                     spacing: 12px;
                     Text { text: root.jam.length > 0 ? "Jam" : "No Jam right now"; color: Theme.text; font-size: 20px; font-weight: 700; }
                     if root.jam.length == 0: Text { text: "Open a Jam invite link to join it here, or start one in the Spotify app and pick Rustbeat as the speaker. It shows up here, and Rustbeat leaves the order of songs to the Jam."; color: Theme.dim; wrap: word-wrap; }
-                    for name in root.jam: HorizontalLayout {
-                        spacing: 10px;
-                        Text { width: 18px; text: "\u{e77b}"; font-family: Theme.icons; color: Theme.accent; vertical-alignment: center; }
-                        Text { text: name; color: Theme.text; overflow: elide; vertical-alignment: center; }
+                    // Scrolls when many listen, so the box stays in the window.
+                    if root.jam.length > 0: ListView {
+                        height: min(root.jam.length * 30px, root.height - 320px);
+                        for name in root.jam: HorizontalLayout {
+                            height: 30px;
+                            spacing: 10px;
+                            Text { width: 18px; text: "\u{e77b}"; font-family: Theme.icons; color: Theme.accent; vertical-alignment: center; }
+                            Text { text: name; color: Theme.text; overflow: elide; vertical-alignment: center; }
+                        }
                     }
-                    if root.jam-link != "": HorizontalLayout { alignment: start; Pill { quiet: true; text: "Copy invite link"; clicked => { root.copy-jam-link(); } } }
+                    if root.jam.length > 0: HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        if root.jam-link != "": Pill { quiet: true; text: "Copy invite link"; clicked => { root.copy-jam-link(); } }
+                        Pill { quiet: true; text: root.jam-host ? "End the Jam" : "Leave the Jam"; clicked => { root.jam-open = false; root.leave-jam(); } }
+                    }
                 }
             }
         }

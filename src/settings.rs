@@ -47,13 +47,15 @@ pub struct Settings {
     pub links: bool,
     /// Timed lyrics shown around the sung line, one of LYRIC_LINES; 0 for all.
     pub lyric_lines: u8,
+    /// Similar songs go on when the music runs out, as the account has it; off forces it off.
+    pub autoplay: bool,
     /// Recent searches, newest first.
     pub recent: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { bitrate: 320, normalise: false, tray: true, tint: 0.2, motion: true, theme: "glass".into(), custom: [[30, 34, 54], [255, 150, 80]], soloist: false, offline: false, music: music_folder(), eq_on: false, eq: [0.; BANDS], version: String::new(), updates: true, stage: 1, gpu: true, links: false, lyric_lines: 0, recent: vec![] }
+        Self { bitrate: 320, normalise: false, tray: true, tint: 0.2, motion: true, theme: "glass".into(), custom: [[30, 34, 54], [255, 150, 80]], soloist: false, offline: false, music: music_folder(), eq_on: false, eq: [0.; BANDS], version: String::new(), updates: true, stage: 1, gpu: true, links: false, lyric_lines: 0, autoplay: true, recent: vec![] }
     }
 }
 
@@ -71,11 +73,11 @@ impl Settings {
     }
 
     fn text(&self) -> String {
-        let Self { bitrate, normalise, tray, tint, motion, theme, custom, soloist, offline, music, eq_on, eq, version, updates, stage, gpu, links, lyric_lines, recent } = self;
+        let Self { bitrate, normalise, tray, tint, motion, theme, custom, soloist, offline, music, eq_on, eq, version, updates, stage, gpu, links, lyric_lines, autoplay, recent } = self;
         let custom = custom.map(hex).join(",");
         let eq = eq.map(|g| g.to_string()).join(",");
         let recent: String = recent.iter().map(|q| format!("recent={q}\n")).collect();
-        format!("bitrate={bitrate}\nnormalise={normalise}\ntray={tray}\ntint={tint}\nmotion={motion}\ntheme={theme}\ncustom={custom}\nsoloist={soloist}\noffline={offline}\nmusic={music}\neq_on={eq_on}\neq={eq}\nversion={version}\nupdates={updates}\nstage={stage}\ngpu={gpu}\nlinks={links}\nlyric_lines={lyric_lines}\n{recent}")
+        format!("bitrate={bitrate}\nnormalise={normalise}\ntray={tray}\ntint={tint}\nmotion={motion}\ntheme={theme}\ncustom={custom}\nsoloist={soloist}\noffline={offline}\nmusic={music}\neq_on={eq_on}\neq={eq}\nversion={version}\nupdates={updates}\nstage={stage}\ngpu={gpu}\nlinks={links}\nlyric_lines={lyric_lines}\nautoplay={autoplay}\n{recent}")
     }
 
     fn parse(text: &str) -> Self {
@@ -101,6 +103,7 @@ impl Settings {
                 "updates" => s.updates = flag(s.updates),
                 "gpu" => s.gpu = flag(s.gpu),
                 "links" => s.links = flag(s.links),
+                "autoplay" => s.autoplay = flag(s.autoplay),
                 "lyric_lines" => s.lyric_lines = value.parse().ok().filter(|n| LYRIC_LINES.contains(n)).unwrap_or(s.lyric_lines),
                 "recent" if s.recent.len() < RECENT => s.recent.push(value.to_owned()),
                 "eq_on" => s.eq_on = flag(s.eq_on),
@@ -175,7 +178,7 @@ mod tests {
 
     #[test]
     fn what_is_saved_is_what_loads() {
-        let mut s = Settings { bitrate: 96, normalise: true, tray: false, tint: 0.5, motion: false, theme: "paper".into(), custom: [[0, 1, 2], [253, 254, 255]], soloist: true, offline: true, music: r"D:\My music=loud, été".into(), eq_on: true, version: "v0.1.2".into(), updates: false, stage: 3, gpu: false, lyric_lines: 5, recent: vec!["AC/DC = loud, été".into(), "piano".into()], ..Default::default() };
+        let mut s = Settings { bitrate: 96, normalise: true, tray: false, tint: 0.5, motion: false, theme: "paper".into(), custom: [[0, 1, 2], [253, 254, 255]], soloist: true, offline: true, music: r"D:\My music=loud, été".into(), eq_on: true, version: "v0.1.2".into(), updates: false, stage: 3, gpu: false, lyric_lines: 5, autoplay: false, recent: vec!["AC/DC = loud, été".into(), "piano".into()], ..Default::default() };
         s.eq[3] = -4.5;
         assert_eq!(Settings::parse(&s.text()), s);
     }

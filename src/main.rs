@@ -479,7 +479,7 @@ impl Ui {
             retint = old.tint != settings.tint;
             // Soloist reads its equalizer only when it starts.
             let soloist_eq = settings.soloist && soloist::Tuning::of(&old).eq != soloist::Tuning::of(&settings).eq;
-            if (old.bitrate, old.normalise) != (settings.bitrate, settings.normalise) || soloist_eq {
+            if (old.bitrate, old.normalise, old.autoplay) != (settings.bitrate, settings.normalise, settings.autoplay) || soloist_eq {
                 self.app.set_needs_restart(true);
             }
             settings.clone()
@@ -553,6 +553,7 @@ impl Ui {
         app.set_updates(s.updates);
         app.set_gpu(s.gpu);
         app.set_links(s.links);
+        app.set_autoplay(s.autoplay);
         app.set_stage_style(s.stage.into());
         app.global::<Theme>().set_motion(s.motion);
         app.global::<Theme>().set_lyric_lines(s.lyric_lines.into());
@@ -918,6 +919,7 @@ impl Ui {
                 let names: Vec<slint::SharedString> = jam.names.into_iter().map(Into::into).collect();
                 app.set_jam(ModelRc::new(VecModel::from(names)));
                 app.set_jam_link(jam.link.into());
+                app.set_jam_host(jam.host);
             }
             Event::Blocked => {
                 app.set_toast("".into());
@@ -1575,6 +1577,7 @@ fn main() -> Result<(), slint::PlatformError> {
     app.on_go_forward(move || go(History::forward));
     send!(app.on_retry_home() Cmd::Home { again: true });
     send!(app.on_clear_queue() Cmd::ClearQueue);
+    send!(app.on_leave_jam() Cmd::LeaveJam);
     app.on_open({
         let (tx, visit, app) = (tx.clone(), visit.clone(), app.as_weak());
         move |title, uri| {
@@ -1903,6 +1906,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     }));
     app.on_set_tray(|on| with_ui(|ui| ui.change_settings(|s| s.tray = on)));
+    app.on_set_autoplay(|on| with_ui(|ui| ui.change_settings(|s| s.autoplay = on)));
     app.on_set_updates({
         let data_dir = data_dir.clone();
         move |on| {

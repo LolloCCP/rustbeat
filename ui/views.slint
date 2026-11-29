@@ -789,6 +789,7 @@ export component SettingsView inherits ScrollView {
     in property <int> bitrate;
     in property <bool> normalise;
     in property <bool> tray;
+    in property <bool> autoplay;
     in property <bool> updates;
     in property <bool> gpu;
     in property <bool> links;
@@ -833,6 +834,7 @@ export component SettingsView inherits ScrollView {
     callback set-bitrate(int);
     callback set-normalise(bool);
     callback set-tray(bool);
+    callback set-autoplay(bool);
     callback set-updates(bool);
     callback set-tint(float);
     callback set-motion(bool);
@@ -962,7 +964,8 @@ export component SettingsView inherits ScrollView {
                 for rate in [96, 160, 320]: Pill { quiet: true; text: rate + " kbps"; selected: root.bitrate == rate; clicked => { root.set-bitrate(rate); } }
             }
             Switch { text: "Same volume for every song"; checked: root.normalise; toggled(on) => { root.set-normalise(on); } }
-            if root.needs-restart: Text { text: "Quality, volume and Soloist's equalizer changes apply the next time Rustbeat starts."; color: Theme.accent; font-size: 12px; }
+            Switch { text: "Play similar songs when the music runs out"; note: "With Soloist, Spotify's own autoplay setting decides"; checked: root.autoplay; toggled(on) => { root.set-autoplay(on); } }
+            if root.needs-restart: Text { text: "Quality, volume, autoplay and Soloist's equalizer changes apply the next time Rustbeat starts."; color: Theme.accent; font-size: 12px; }
         }
         Section {
             text: "Window";

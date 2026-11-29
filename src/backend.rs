@@ -77,6 +77,8 @@ pub enum Cmd {
     EditQueue { uri: String, nth: usize, to: Option<(String, usize)> },
     /// Joins a Jam by its URI (see `links::jam_of`).
     JoinJam(String),
+    /// Leaves the Jam, or ends it when it is ours.
+    LeaveJam,
     /// Load the home page, unless that was done a moment ago and `again` isn't set.
     Home { again: bool },
     /// Show a profile by its URI, or friends if that is empty.
@@ -194,6 +196,10 @@ pub struct Shelf {
 pub struct Jam {
     pub names: Vec<String>,
     pub link: String,
+    /// Spotify's id for it, for leaving it.
+    pub id: String,
+    /// Whether it is ours, so leaving ends it for everyone.
+    pub host: bool,
 }
 
 pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
@@ -226,6 +232,24 @@ pub async fn join_jam(session: Session, connect: Connect, uri: String, emit: Emi
         return emit(Event::Status("You're in the Jam, and it plays here.".into()));
     }
     emit(Event::Status("The Spotify app didn't join the Jam in time.".into()));
+}
+
+/// Leaves the Jam, or ends it for everyone when it is ours. Not documented by Spotify: this is
+/// what its apps send.
+pub async fn leave_jam(session: Session, jam: Option<Jam>, emit: Emit) {
+    let Some(jam) = jam.filter(|j| !j.id.is_empty()) else { return emit(Event::Status("There's no Jam to leave.".into())) };
+    let (method, path, done) = match jam.host {
+        true => (http::Method::DELETE, format!("/social-connect/v2/sessions/{}", jam.id), "The Jam is over."),
+        false => (http::Method::POST, format!("/social-connect/v2/sessions/{}/leave", jam.id), "You left the Jam."),
+    };
+    match session.spclient().request_as_json(&method, &path, None, None).await {
+        Ok(_) => {
+            // The next check would show it too, seconds later.
+            emit(Event::Jam(None));
+            emit(Event::Status(done.into()));
+        }
+        Err(e) => emit(Event::Status(format!("The Jam could not be left: {}", e.error))),
+    }
 }
 
 /// What made a connected session end.
@@ -424,7 +448,9 @@ async fn connected(
     data_dir: &std::path::Path,
     no_soloist: &Option<String>,
 ) -> Result<End, Error> {
-    let session = Session::new(SessionConfig::default(), Some(cache.clone()));
+    // Only off is forced: on leaves it to the account, which a Jam turns off for a while.
+    let autoplay = (!shared.lock().autoplay).then_some(false);
+    let session = Session::new(SessionConfig { autoplay, ..Default::default() }, Some(cache.clone()));
     // Fails early on a blocked network, before the audio device is opened.
     tokio::select! {
         r = session.spclient().client_token() => { r?; }
@@ -625,6 +651,10 @@ async fn connected(
                     }
                     Cmd::JoinJam(uri) => {
                         tokio::spawn(join_jam(session.clone(), Connect::here(session.clone()), uri, emit.clone()));
+                        Ok(())
+                    }
+                    Cmd::LeaveJam => {
+                        tokio::spawn(leave_jam(session.clone(), jam.clone(), emit.clone()));
                         Ok(())
                     }
                     Cmd::Toggle => spirc.play_pause(),
@@ -1170,7 +1200,10 @@ fn jam_in(session: &Value) -> Option<Jam> {
     let link = text(session, ["join_session_url", "joinSessionUrl"]);
     // It is copied for other people to open.
     let link = if link.starts_with("https://") { link } else { String::new() };
-    (!names.is_empty()).then_some(Jam { names, link })
+    // It goes into a request's path.
+    let id = Some(text(session, ["session_id", "sessionId"])).filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).unwrap_or_default();
+    let host = ["is_session_owner", "isSessionOwner"].iter().find_map(|n| session[*n].as_bool()).unwrap_or(false);
+    (!names.is_empty()).then_some(Jam { names, link, id, host })
 }
 
 /// Pictures come as addresses, as image ids, or as four ids to lay out as a mosaic.
@@ -1394,9 +1427,11 @@ mod tests {
     #[test]
     fn jams_are_read_in_either_spelling() {
         let jam = jam_in(&serde_json::json!({ "session_members": [{ "display_name": "A" }, {}], "join_session_url": "https://x/y" }));
-        assert_eq!(jam, Some(Jam { names: vec!["A".into(), "Someone".into()], link: "https://x/y".into() }));
-        let jam = jam_in(&serde_json::json!({ "sessionMembers": [{ "displayName": "B" }], "joinSessionUrl": "javascript:x" }));
-        assert_eq!(jam, Some(Jam { names: vec!["B".into()], link: String::new() }));
+        assert_eq!(jam, Some(Jam { names: vec!["A".into(), "Someone".into()], link: "https://x/y".into(), ..Default::default() }));
+        let jam = jam_in(&serde_json::json!({ "sessionMembers": [{ "displayName": "B" }], "joinSessionUrl": "javascript:x", "sessionId": "ab-1_C", "isSessionOwner": true }));
+        assert_eq!(jam, Some(Jam { names: vec!["B".into()], link: String::new(), id: "ab-1_C".into(), host: true }));
+        let jam = jam_in(&serde_json::json!({ "session_members": [{}], "session_id": "../me" }));
+        assert_eq!(jam.map(|j| j.id), Some(String::new()), "an id that could change the path is dropped");
         assert_eq!(jam_in(&serde_json::json!({ "session_members": [] })), None);
         assert_eq!(jam_in(&serde_json::json!({})), None);
     }
