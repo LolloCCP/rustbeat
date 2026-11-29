@@ -231,6 +231,8 @@ export component App inherits Window {
     callback open(string, string);
     callback search(string);
     callback typed(string);
+    in property <[string]> recent;
+    callback clear-recent();
     callback stop-glide();
     callback more();
     callback play(string);
@@ -251,6 +253,7 @@ export component App inherits Window {
     callback tick();
     callback toggle-fullscreen();
     callback leave-fullscreen();
+    callback enter-fullscreen();
     callback art-resized(length);
     callback set-eq-on(bool);
     callback set-band(int, float);
@@ -775,6 +778,7 @@ export component App inherits Window {
                         alignment: end;
                         if !root.offline: VerticalLayout { alignment: center; Icon { glyph: "\u{e7f6}"; label: root.jam.length > 0 ? "Jam, " + root.jam.length + " listening" : "Jam"; on: root.jam.length > 0; clicked => { root.jam-open = !root.jam-open; } } }
                         VerticalLayout { alignment: center; Icon { glyph: "\u{e8bd}"; label: "Open lyrics"; clicked => { root.lyrics-open = true; root.now-playing = true; } } }
+                        VerticalLayout { alignment: center; Icon { glyph: "\u{e740}"; label: "Full screen cover"; clicked => { root.lyrics-open = false; root.karaoke = false; root.now-playing = true; root.enter-fullscreen(); } } }
                         VerticalLayout { alignment: center; Icon { glyph: "\u{e8fd}"; label: "Up next"; on: root.list-shown && root.list-title == "Up next"; clicked => { root.show-list("", ""); root.queue(); } } }
                         if root.width >= 1160px: VerticalLayout { alignment: center; Icon { glyph: "\u{e90d}"; label: root.panel-open ? "Close the now playing panel" : "Open the now playing panel"; on: root.panel-shown; clicked => { root.panel-open = !root.panel-open; } } }
                         Text { width: 26px; text: root.volume <= 0 ? "\u{e74f}" : "\u{e767}"; font-family: Theme.icons; color: Theme.dim; vertical-alignment: center; horizontal-alignment: right; }
@@ -903,6 +907,36 @@ export component App inherits Window {
                         Text { text: name; color: Theme.text; overflow: elide; vertical-alignment: center; }
                     }
                     if root.jam-link != "": HorizontalLayout { alignment: start; Pill { quiet: true; text: "Copy invite link"; clicked => { root.copy-jam-link(); } } }
+                }
+            }
+        }
+
+        // Recent searches, under the empty search box. Hovering keeps them while a click lands.
+        recent-drop := Rectangle {
+            visible: (search.focused || recent-over.has-hover) && search.value == "" && root.recent.length > 0;
+            x: search.absolute-position.x;
+            y: search.absolute-position.y + search.height + 6px;
+            width: search.width;
+            height: recent-list.preferred-height;
+            border-radius: 16px;
+            background: root.surface;
+            border-width: 1px;
+            border-color: Theme.hover-line;
+            recent-over := TouchArea {}
+            recent-list := VerticalLayout {
+                padding: 8px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    height: 32px;
+                    Text { text: "Recent searches"; color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    Link { width: self.preferred-width; text: "Clear"; linked: true; clicked => { root.clear-recent(); } }
+                }
+                for q in root.recent: HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    height: 36px;
+                    Link { text: q; linked: true; color: Theme.text; clicked => { search.set-text(q); root.settings-open = false; root.search(q); } }
                 }
             }
         }

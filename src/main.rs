@@ -559,6 +559,7 @@ impl Ui {
         app.set_soloist(s.soloist);
         app.set_offline(s.offline);
         app.set_music(s.music.as_str().into());
+        app.set_recent(ModelRc::new(VecModel::from(s.recent.iter().map(|q| q.as_str().into()).collect::<Vec<slint::SharedString>>())));
         app.global::<Theme>().set_tint(s.tint);
         let [base, highlight] = s.custom.map(color);
         app.global::<Custom>().set_base(base);
@@ -1622,6 +1623,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
             visit(Page::Search(q.as_str().into()));
+            with_ui(|ui| ui.change_settings(|s| s.remember(&q)));
             if let Some(app) = app.upgrade() {
                 app.set_loading(true);
             }
@@ -1644,6 +1646,7 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         }
     });
+    app.on_clear_recent(|| with_ui(|ui| ui.change_settings(|s| s.recent.clear())));
     app.on_more({
         let (tx, app) = (tx.clone(), app.as_weak());
         move || {
@@ -1670,6 +1673,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 if !context.is_empty() {
                     playing_from(&app, &context);
                 }
+                // A song found by searching plays alone, as in Spotify, so repeat and shuffle keep to it.
+                let context = if context.contains(":search:") { uri.clone() } else { context };
                 let _ = tx.send(Cmd::Play { context: context.into(), track: uri.into() });
             }
         }
@@ -1738,6 +1743,13 @@ fn main() -> Result<(), slint::PlatformError> {
         let app = app.as_weak();
         move || if let Some(app) = app.upgrade() {
             app.window().set_fullscreen(false);
+        }
+    });
+    // Unlike toggling, it stays full screen if F11 already made it so.
+    app.on_enter_fullscreen({
+        let app = app.as_weak();
+        move || if let Some(app) = app.upgrade() {
+            app.window().set_fullscreen(true);
         }
     });
     // These can fire during layout or while `with_ui` is busy, so they run afterwards.

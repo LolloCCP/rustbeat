@@ -22,7 +22,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::Message};
 
 use crate::{
     announce::{self, Announcer},
-    backend::{Cmd, Emit, End, Event, Jam, Library, SEARCH},
+    backend::{Cmd, Emit, End, Event, Jam, Library},
     connect::Connect,
     settings::{BANDS, Settings},
 };
@@ -491,10 +491,9 @@ impl Player {
                 connect.jump(&track).await
             }
             Cmd::Play { context, track } => {
-                let played = if context.starts_with(SEARCH) {
-                    // Spotify's apps don't know a search as a list.
-                    let songs = library.all_tracks(&context).await.unwrap_or_else(|_| vec![track.clone()]);
-                    connect.play_songs(&songs, &track).await
+                let played = if context == track {
+                    // A song on its own is no list of Spotify's.
+                    connect.play_songs(&[track.clone()], &track).await
                 } else {
                     connect.play(&context, &track).await
                 };

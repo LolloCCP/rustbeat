@@ -1002,12 +1002,6 @@ impl Library {
         }
     }
 
-    pub async fn all_tracks(&self, context: &str) -> Result<Vec<String>, Error> {
-        let mut pages = Pages::open(&self.session, context).await?;
-        pages.fill(&self.session, usize::MAX).await?;
-        Ok(pages.uris.into())
-    }
-
     pub fn load_cover(&self, uri: String, url: String) {
         let (session, emit) = (self.session.clone(), self.emit.clone());
         tokio::spawn(async move {

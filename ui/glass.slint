@@ -598,6 +598,7 @@ export component SearchBox inherits Rectangle {
     in property <string> placeholder: "Search songs, artists and albums";
     in property <string> glyph: "\u{e721}";
     out property <string> value: input.text;
+    out property <bool> focused: input.has-focus;
     callback accepted(string);
     callback edited(string);
     public function take-focus() { input.focus(); }

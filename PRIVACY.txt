@@ -6,4 +6,4 @@ Rustbeat has no accounts of its own, no analytics and no tracking. It connects t
 - Spotify's download site, only when you ask Rustbeat to download Spotify Soloist.
 - GitHub (api.github.com and github.com), each time Rustbeat starts, to look for and download new versions of Rustbeat. Like any web request this shows GitHub your IP address; nothing else about you is sent. Turn it off in Settings > Updates > "Look for new versions".
 
-Your login, settings and keys stay on this computer, in %LOCALAPPDATA%\Rustbeat.
+Your login, settings, keys and recent searches stay on this computer, in %LOCALAPPDATA%\Rustbeat.

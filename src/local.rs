@@ -152,7 +152,7 @@ fn songs_of<'a>(songs: &'a [Song], context: &str) -> Vec<&'a Song> {
         };
         return songs.iter().filter(found).collect();
     }
-    songs.iter().filter(|s| context == ALL || context == s.album_uri).collect()
+    songs.iter().filter(|s| context == ALL || context == s.album_uri || context == s.path).collect()
 }
 
 /// One card for each album, in the order of the songs.
@@ -566,6 +566,7 @@ mod tests {
         assert_eq!(songs_of(&songs, "local:search: hits BOB").len(), 1);
         assert_eq!(songs_of(&songs, "local:search:été").len(), 1);
         assert!(songs_of(&songs, "spotify:playlist:x").is_empty());
+        assert_eq!(songs_of(&songs, &songs[2].path).len(), 1, "a found song plays alone");
         assert_eq!(cover(Path::new(&songs[1].path)), Some(b"picture".to_vec()));
         assert_eq!(cover(Path::new(&songs[0].path)), None);
         assert!(scan(&dir.join("missing")).is_empty());

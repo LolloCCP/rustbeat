@@ -13,6 +13,9 @@ pub const STAGES: u8 = 4;
 
 pub const LYRIC_LINES: [u8; 5] = [1, 3, 5, 9, 0];
 
+/// Recent searches kept, as many as fit under the search box.
+pub const RECENT: usize = 8;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub bitrate: u16,
@@ -44,11 +47,13 @@ pub struct Settings {
     pub links: bool,
     /// Timed lyrics shown around the sung line, one of LYRIC_LINES; 0 for all.
     pub lyric_lines: u8,
+    /// Recent searches, newest first.
+    pub recent: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { bitrate: 320, normalise: false, tray: true, tint: 0.2, motion: true, theme: "glass".into(), custom: [[30, 34, 54], [255, 150, 80]], soloist: false, offline: false, music: music_folder(), eq_on: false, eq: [0.; BANDS], version: String::new(), updates: true, stage: 1, gpu: true, links: false, lyric_lines: 0 }
+        Self { bitrate: 320, normalise: false, tray: true, tint: 0.2, motion: true, theme: "glass".into(), custom: [[30, 34, 54], [255, 150, 80]], soloist: false, offline: false, music: music_folder(), eq_on: false, eq: [0.; BANDS], version: String::new(), updates: true, stage: 1, gpu: true, links: false, lyric_lines: 0, recent: vec![] }
     }
 }
 
@@ -66,10 +71,11 @@ impl Settings {
     }
 
     fn text(&self) -> String {
-        let Self { bitrate, normalise, tray, tint, motion, theme, custom, soloist, offline, music, eq_on, eq, version, updates, stage, gpu, links, lyric_lines } = self;
+        let Self { bitrate, normalise, tray, tint, motion, theme, custom, soloist, offline, music, eq_on, eq, version, updates, stage, gpu, links, lyric_lines, recent } = self;
         let custom = custom.map(hex).join(",");
         let eq = eq.map(|g| g.to_string()).join(",");
-        format!("bitrate={bitrate}\nnormalise={normalise}\ntray={tray}\ntint={tint}\nmotion={motion}\ntheme={theme}\ncustom={custom}\nsoloist={soloist}\noffline={offline}\nmusic={music}\neq_on={eq_on}\neq={eq}\nversion={version}\nupdates={updates}\nstage={stage}\ngpu={gpu}\nlinks={links}\nlyric_lines={lyric_lines}\n")
+        let recent: String = recent.iter().map(|q| format!("recent={q}\n")).collect();
+        format!("bitrate={bitrate}\nnormalise={normalise}\ntray={tray}\ntint={tint}\nmotion={motion}\ntheme={theme}\ncustom={custom}\nsoloist={soloist}\noffline={offline}\nmusic={music}\neq_on={eq_on}\neq={eq}\nversion={version}\nupdates={updates}\nstage={stage}\ngpu={gpu}\nlinks={links}\nlyric_lines={lyric_lines}\n{recent}")
     }
 
     fn parse(text: &str) -> Self {
@@ -96,6 +102,7 @@ impl Settings {
                 "gpu" => s.gpu = flag(s.gpu),
                 "links" => s.links = flag(s.links),
                 "lyric_lines" => s.lyric_lines = value.parse().ok().filter(|n| LYRIC_LINES.contains(n)).unwrap_or(s.lyric_lines),
+                "recent" if s.recent.len() < RECENT => s.recent.push(value.to_owned()),
                 "eq_on" => s.eq_on = flag(s.eq_on),
                 "tint" => s.tint = value.parse().ok().filter(|t: &f32| t.is_finite()).unwrap_or(s.tint).clamp(MIN_TINT, 0.85),
                 "eq" => {
@@ -108,6 +115,24 @@ impl Settings {
             }
         }
         s
+    }
+}
+
+impl Settings {
+    /// Puts a search first. Typing on refines the newest one instead of adding another.
+    pub fn remember(&mut self, q: &str) {
+        // One line, so it can't break the settings file.
+        let q = q.split_whitespace().collect::<Vec<_>>().join(" ");
+        if q.is_empty() {
+            return;
+        }
+        let lower = q.to_lowercase();
+        if self.recent.first().is_some_and(|last| lower.starts_with(&last.to_lowercase())) {
+            self.recent.remove(0);
+        }
+        self.recent.retain(|old| old.to_lowercase() != lower);
+        self.recent.insert(0, q);
+        self.recent.truncate(RECENT);
     }
 }
 
@@ -150,9 +175,20 @@ mod tests {
 
     #[test]
     fn what_is_saved_is_what_loads() {
-        let mut s = Settings { bitrate: 96, normalise: true, tray: false, tint: 0.5, motion: false, theme: "paper".into(), custom: [[0, 1, 2], [253, 254, 255]], soloist: true, offline: true, music: r"D:\My music=loud, été".into(), eq_on: true, version: "v0.1.2".into(), updates: false, stage: 3, gpu: false, lyric_lines: 5, ..Default::default() };
+        let mut s = Settings { bitrate: 96, normalise: true, tray: false, tint: 0.5, motion: false, theme: "paper".into(), custom: [[0, 1, 2], [253, 254, 255]], soloist: true, offline: true, music: r"D:\My music=loud, été".into(), eq_on: true, version: "v0.1.2".into(), updates: false, stage: 3, gpu: false, lyric_lines: 5, recent: vec!["AC/DC = loud, été".into(), "piano".into()], ..Default::default() };
         s.eq[3] = -4.5;
         assert_eq!(Settings::parse(&s.text()), s);
+    }
+
+    #[test]
+    fn recent_searches_are_few_newest_first_and_typing_is_one() {
+        let mut s = Settings::default();
+        for q in ["pink floyd", "pi", "pia", "piano", "  Pink\nFloyd ", ""] {
+            s.remember(q);
+        }
+        assert_eq!(s.recent, ["Pink Floyd", "piano"]);
+        (0..20).for_each(|n| s.remember(&format!("song {n}")));
+        assert_eq!((s.recent.len(), s.recent[0].as_str()), (RECENT, "song 19"));
     }
 
     #[test]
