@@ -965,7 +965,7 @@ export component SettingsView inherits ScrollView {
             }
             Switch { text: "Same volume for every song"; checked: root.normalise; toggled(on) => { root.set-normalise(on); } }
             Switch { text: "Play similar songs when the music runs out"; note: "With Soloist, Spotify's own autoplay setting decides"; checked: root.autoplay; toggled(on) => { root.set-autoplay(on); } }
-            if root.needs-restart: Text { text: "Quality, volume, autoplay and Soloist's equalizer changes apply the next time Rustbeat starts."; color: Theme.accent; font-size: 12px; }
+            if root.needs-restart: Text { text: "Quality, volume and Soloist's equalizer changes apply the next time Rustbeat starts."; color: Theme.accent; font-size: 12px; }
         }
         Section {
             text: "Window";

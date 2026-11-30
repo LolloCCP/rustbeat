@@ -79,6 +79,8 @@ pub enum Cmd {
     JoinJam(String),
     /// Leaves the Jam, or ends it when it is ours.
     LeaveJam,
+    /// The autoplay setting changed: apply it now, unless a Jam holds it off.
+    Autoplay,
     /// Load the home page, unless that was done a moment ago and `again` isn't set.
     Home { again: bool },
     /// Show a profile by its URI, or friends if that is empty.
@@ -438,6 +440,13 @@ fn forget(data_dir: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// librespot goes on from a list that runs out with songs of its own choosing, which in a Jam
+/// would come before what the Jam queues: so a Jam keeps it off whatever the setting says.
+fn apply_autoplay(session: &Session, shared: &Shared, in_jam: bool) {
+    let on = shared.lock().autoplay && !in_jam;
+    session.set_user_attribute("autoplay", if on { "1" } else { "0" });
+}
+
 async fn connected(
     rx: &mut mpsc::UnboundedReceiver<Cmd>,
     emit: &Emit,
@@ -448,9 +457,8 @@ async fn connected(
     data_dir: &std::path::Path,
     no_soloist: &Option<String>,
 ) -> Result<End, Error> {
-    // Only off is forced: on leaves it to the account, which a Jam turns off for a while.
-    let autoplay = (!shared.lock().autoplay).then_some(false);
-    let session = Session::new(SessionConfig { autoplay, ..Default::default() }, Some(cache.clone()));
+    // No override: autoplay goes by the account attribute, which `apply_autoplay` keeps in step.
+    let session = Session::new(SessionConfig::default(), Some(cache.clone()));
     // Fails early on a blocked network, before the audio device is opened.
     tokio::select! {
         r = session.spclient().client_token() => { r?; }
@@ -555,8 +563,6 @@ async fn connected(
     let mut jam_check = tokio::time::interval(soloist::JAM_CHECK);
     let (jam_tx, mut jams) = mpsc::unbounded_channel();
     let mut jam: Option<Jam> = None;
-    // The account's autoplay, from before the Jam.
-    let mut autoplay: Option<String> = None;
 
     let end = loop {
         tokio::select! {
@@ -571,16 +577,8 @@ async fn connected(
                 });
             }
             Some(now) = jams.recv() => {
-                // librespot goes on from a list that runs out with songs of its own choosing,
-                // which would come before what the Jam queues. Again each time: Spotify may turn it back on.
-                if now.is_some() {
-                    let old = session.set_user_attribute("autoplay", "0");
-                    if jam.is_none() {
-                        autoplay = old;
-                    }
-                } else if jam.is_some() && let Some(old) = autoplay.take() {
-                    session.set_user_attribute("autoplay", &old);
-                }
+                // Again each time: Spotify may send the account's own value back.
+                apply_autoplay(&session, shared, now.is_some());
                 if now != jam {
                     emit(Event::Jam(now.clone()));
                     jam = now;
@@ -678,6 +676,7 @@ async fn connected(
                         emit(Event::Repeat(mode));
                         spirc.repeat(mode == 1).and_then(|()| spirc.repeat_track(mode == 2))
                     }
+                    Cmd::Autoplay => { apply_autoplay(&session, shared, jam.is_some()); Ok(()) }
                     _ => Ok(()),
                 };
                 if let Err(e) = sent {

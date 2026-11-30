@@ -688,6 +688,9 @@ export component App inherits Window {
                 if root.panel-shown: Glass {
                     panel: 4;
                     width: 288px;
+                    // long titles or lyrics must never push the toolbar off the window
+                    min-height: 0px;
+                    clip: true;
                     VerticalLayout {
                         padding: 16px;
                         spacing: 10px;
@@ -709,9 +712,9 @@ export component App inherits Window {
                             Rectangle { visible: panel-touch.has-hover || panel-focus.has-focus; border-radius: 20px; border-width: 2px; border-color: Theme.accent; }
                             panel-focus := KeyFocus { activated => { root.now-playing = true; } }
                         }
-                        Text { text: root.track-title; color: Theme.text; font-size: 20px; font-weight: 700; wrap: word-wrap; }
-                        Link { text: root.track-artist; wrap: word-wrap; linked: root.track-artist-uri != ""; color: Theme.accent; hover: Theme.text; clicked => { root.open-artist(); } }
-                        Text { text: root.track-album; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+                        Text { text: root.track-title; color: Theme.text; font-size: 20px; font-weight: 700; wrap: word-wrap; overflow: elide; max-height: 56px; }
+                        Link { text: root.track-artist; wrap: word-wrap; max-height: 40px; linked: root.track-artist-uri != ""; color: Theme.accent; hover: Theme.text; clicked => { root.open-artist(); } }
+                        Text { text: root.track-album; color: Theme.dim; font-size: 12px; wrap: word-wrap; overflow: elide; max-height: 34px; }
                         if root.lyrics-synced && root.lyrics.length > 0: VerticalLayout {
                             padding-top: 10px;
                             spacing: 8px;
@@ -787,6 +790,7 @@ export component App inherits Window {
                         if !root.offline: VerticalLayout { alignment: center; Icon { glyph: "\u{e7f6}"; label: root.jam.length > 0 ? "Jam, " + root.jam.length + " listening" : "Jam"; on: root.jam.length > 0; clicked => { root.jam-open = !root.jam-open; } } }
                         VerticalLayout { alignment: center; Icon { glyph: "\u{e8bd}"; label: "Open lyrics"; clicked => { root.lyrics-open = true; root.now-playing = true; } } }
                         VerticalLayout { alignment: center; Icon { glyph: "\u{e740}"; label: "Full screen cover"; clicked => { root.lyrics-open = false; root.karaoke = false; root.now-playing = true; root.enter-fullscreen(); } } }
+                        if !root.offline && !root.soloist: VerticalLayout { alignment: center; Icon { glyph: "\u{e895}"; label: root.jam.length > 0 ? "Autoplay is off during a Jam" : root.autoplay ? "Autoplay on: similar songs play when the music runs out" : "Autoplay off"; on: root.autoplay && root.jam.length == 0; clicked => { root.set-autoplay(!root.autoplay); } } }
                         VerticalLayout { alignment: center; Icon { glyph: "\u{e8fd}"; label: "Up next"; on: root.list-shown && root.list-title == "Up next"; clicked => { if (self.on) { root.go-back(); } else { root.show-list("", ""); root.queue(); } } } }
                         if root.width >= 1160px: VerticalLayout { alignment: center; Icon { glyph: "\u{e90d}"; label: root.panel-open ? "Close the now playing panel" : "Open the now playing panel"; on: root.panel-shown; clicked => { root.panel-open = !root.panel-open; } } }
                         Text { width: 26px; text: root.volume <= 0 ? "\u{e74f}" : "\u{e767}"; font-family: Theme.icons; color: Theme.dim; vertical-alignment: center; horizontal-alignment: right; }

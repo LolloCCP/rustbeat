@@ -479,7 +479,7 @@ impl Ui {
             retint = old.tint != settings.tint;
             // Soloist reads its equalizer only when it starts.
             let soloist_eq = settings.soloist && soloist::Tuning::of(&old).eq != soloist::Tuning::of(&settings).eq;
-            if (old.bitrate, old.normalise, old.autoplay) != (settings.bitrate, settings.normalise, settings.autoplay) || soloist_eq {
+            if (old.bitrate, old.normalise) != (settings.bitrate, settings.normalise) || soloist_eq {
                 self.app.set_needs_restart(true);
             }
             settings.clone()
@@ -1906,7 +1906,10 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     }));
     app.on_set_tray(|on| with_ui(|ui| ui.change_settings(|s| s.tray = on)));
-    app.on_set_autoplay(|on| with_ui(|ui| ui.change_settings(|s| s.autoplay = on)));
+    app.on_set_autoplay(|on| with_ui(|ui| {
+        ui.change_settings(|s| s.autoplay = on);
+        let _ = ui.tx.send(Cmd::Autoplay);
+    }));
     app.on_set_updates({
         let data_dir = data_dir.clone();
         move |on| {
