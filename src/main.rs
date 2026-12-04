@@ -107,6 +107,7 @@ struct Ui {
     settings_path: PathBuf,
     data_dir: PathBuf,
     save: slint::Timer,
+    retune: slint::Timer,
     /// The palette on screen, and the fade to the next one.
     palette: art::Palette,
     fade: slint::Timer,
@@ -479,8 +480,13 @@ impl Ui {
             retint = old.tint != settings.tint;
             // Soloist reads its equalizer only when it starts.
             let soloist_eq = settings.soloist && soloist::Tuning::of(&old).eq != soloist::Tuning::of(&settings).eq;
-            if (old.bitrate, old.normalise) != (settings.bitrate, settings.normalise) || soloist_eq {
+            if (old.bitrate, old.normalise) != (settings.bitrate, settings.normalise) {
                 self.app.set_needs_restart(true);
+            }
+            if soloist_eq {
+                let (tx, tuning) = (self.tx.clone(), soloist::Tuning::of(&settings));
+                // Starting Soloist again cuts the sound for a moment, so only once the slider rests.
+                self.retune.start(slint::TimerMode::SingleShot, Duration::from_millis(800), move || drop(tx.send(Cmd::Retune(tuning))));
             }
             settings.clone()
         };
@@ -2012,6 +2018,7 @@ fn main() -> Result<(), slint::PlatformError> {
         settings_path,
         data_dir: data_dir.clone(),
         save: slint::Timer::default(),
+        retune: slint::Timer::default(),
         palette: look.palette,
         fade: slint::Timer::default(),
         scene: art::Scene { backdrop: look.backdrop.clone(), palette: look.palette, style, tint: 0., size: (0, 0), scale: 1., panels: vec![] },

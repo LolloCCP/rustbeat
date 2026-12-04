@@ -283,9 +283,10 @@ pub async fn run(
     cache: &Cache,
     setup: &Setup,
     data_dir: &Path,
-    tuning: Tuning,
+    mut tuning: Tuning,
 ) -> Result<End, Error> {
     let mut playing_on = tokio::task::spawn_blocking(output).await.ok().flatten();
+    let mut retuned = None;
     let (mut child, socket) = {
         let starting = launch(setup, data_dir, tuning);
         tokio::pin!(starting);
@@ -296,6 +297,7 @@ pub async fn run(
                     Some(Cmd::Quit) | None => return Ok(End::Quit),
                     Some(Cmd::Logout) => return Ok(End::Logout),
                     Some(Cmd::Restart) => return Ok(End::Restart),
+                    Some(Cmd::Retune(t)) => retuned = Some(t),
                     _ => {}
                 },
             }
@@ -308,9 +310,14 @@ pub async fn run(
     let mut output_check = tokio::time::interval(OUTPUT_CHECK);
     let mut jam_check = tokio::time::interval(JAM_CHECK);
     let (jam_tx, mut jams) = mpsc::unbounded_channel();
-    let mut player = Player { socket, emit: emit.clone(), track: String::new(), active: false, says_playing: false, playing: false, position: (0, 0), paired: None, unpaired: None, jam: None, upcoming: None, queue_asked: false, resume: None, catch_up: None, volume: u16::MAX / 2 };
+    let mut player = Player { socket, emit: emit.clone(), track: String::new(), active: false, says_playing: false, playing: false, position: (0, 0), paired: None, unpaired: None, jam: None, upcoming: None, queue_asked: false, resume: None, catch_up: None, volume: u16::MAX / 2, told_volume: None };
     player.volume = cache.volume().unwrap_or(u16::MAX / 2);
     let connect = Connect::new(library.session.clone(), &data_dir.join("soloist-state"));
+    // Changed while it was starting with the old one.
+    if let Some(t) = retuned.filter(|t| *t != tuning) {
+        tuning = t;
+        relaunch(&mut player, &mut child, setup, data_dir, tuning).await?;
+    }
 
     loop {
         tokio::select! {
@@ -324,13 +331,7 @@ pub async fn run(
                     continue;
                 }
                 playing_on = now;
-                player.remember();
-                if let Err(e) = child.kill().await {
-                    log::warn!("soloist: {e}");
-                }
-                let (new_child, socket) = launch(setup, data_dir, tuning).await?;
-                (child, player.socket) = (new_child, socket);
-                player.paired = None;
+                relaunch(&mut player, &mut child, setup, data_dir, tuning).await?;
             }
             _ = jam_check.tick() => {
                 let (session, tx) = (library.session.clone(), jam_tx.clone());
@@ -348,6 +349,8 @@ pub async fn run(
             }
             message = player.socket.next() => match message {
                 Some(Ok(Message::Text(text))) => {
+                    // RUST_LOG=rustbeat=debug: what Soloist says, with the time, to follow songs changing.
+                    log::debug!("soloist says {text}");
                     let Ok(event) = serde_json::from_str(text.as_str()) else { continue };
                     if player.event(&event).await {
                         if let Some(url) = cover(&event["item"]) {
@@ -370,6 +373,18 @@ pub async fn run(
                     Some(Cmd::Quit) | None => return Ok(End::Quit),
                     Some(Cmd::Logout) => return Ok(End::Logout),
                     Some(Cmd::Restart) => return Ok(End::Restart),
+                    Some(Cmd::Retune(t)) => {
+                        if t != tuning {
+                            tuning = t;
+                            relaunch(&mut player, &mut child, setup, data_dir, tuning).await?;
+                        }
+                        continue;
+                    }
+                    // A dragged slider sends every pixel; Soloist only knows whole percents.
+                    Some(Cmd::Volume(v)) if Some(percent(v)) == player.told_volume => {
+                        player.volume = v;
+                        continue;
+                    }
                     Some(Cmd::Volume(v)) => {
                         cache.save_volume(v);
                         Cmd::Volume(v)
@@ -389,6 +404,23 @@ pub async fn run(
             }
         }
     }
+}
+
+/// Starts Soloist again where it was: it reads its settings, and picks its output, only when it starts.
+async fn relaunch(player: &mut Player, child: &mut Child, setup: &Setup, data_dir: &Path, tuning: Tuning) -> Result<(), Error> {
+    player.remember();
+    if let Err(e) = child.kill().await {
+        log::warn!("soloist: {e}");
+    }
+    let (new_child, socket) = launch(setup, data_dir, tuning).await?;
+    (*child, player.socket) = (new_child, socket);
+    (player.paired, player.told_volume) = (None, None);
+    Ok(())
+}
+
+/// The volume as Soloist takes it, 0 to 100.
+fn percent(volume: u16) -> u32 {
+    (volume as u32 * 100 + 32767) / 65535
 }
 
 /// Keeps the announcement up to date: the network may change, and Soloist picks a new port each time.
@@ -437,6 +469,8 @@ struct Player {
     catch_up: Option<u32>,
     /// What the volume should be; Soloist starts with its own.
     volume: u16,
+    /// The volume Soloist has, as far as we know.
+    told_volume: Option<u32>,
 }
 
 fn now_ms() -> u64 {
@@ -472,6 +506,7 @@ impl Player {
     async fn send(&mut self, command: &str, mut fields: Value) {
         fields["type"] = "command".into();
         fields["command"] = command.into();
+        log::debug!("soloist told {fields}");
         // A broken connection ends the loop in `run` through the reading side.
         if let Err(e) = self.socket.send(Message::text(fields.to_string())).await {
             log::warn!("soloist {command}: {e}");
@@ -532,7 +567,8 @@ impl Player {
     async fn set_volume(&mut self, volume: u16) {
         self.volume = volume;
         (self.emit)(Event::Volume(volume));
-        self.send("set_volume", json!({ "volume": (volume as u32 * 100 + 32767) / 65535 })).await;
+        self.told_volume = Some(percent(volume));
+        self.send("set_volume", json!({ "volume": percent(volume) })).await;
     }
 
     fn position_ms(&self) -> u32 {
@@ -598,6 +634,7 @@ impl Player {
                 self.status(&event["status"]);
                 self.catch_up().await;
                 if let Some(volume) = event["volume"].as_u64() {
+                    self.told_volume = Some(volume.min(100) as u32);
                     (self.emit)(Event::Volume((volume.min(100) * 65535 / 100) as u16));
                 }
             }
@@ -612,6 +649,7 @@ impl Player {
             }
             "volume_changed" => {
                 if let Some(volume) = event["volume"].as_u64() {
+                    self.told_volume = Some(volume.min(100) as u32);
                     (self.emit)(Event::Volume((volume.min(100) * 65535 / 100) as u16));
                 }
             }
@@ -786,7 +824,7 @@ mod tests {
         let events = Arc::new(Mutex::new(vec![]));
         let log = events.clone();
         let emit: Emit = Arc::new(move |e| log.lock().unwrap().push(e));
-        let player = Player { socket, emit, track: String::new(), active: true, says_playing: false, playing: false, position: (0, 0), paired: None, unpaired: None, jam: None, upcoming: None, queue_asked: false, resume: None, catch_up: None, volume: u16::MAX / 2 };
+        let player = Player { socket, emit, track: String::new(), active: true, says_playing: false, playing: false, position: (0, 0), paired: None, unpaired: None, jam: None, upcoming: None, queue_asked: false, resume: None, catch_up: None, volume: u16::MAX / 2, told_volume: None };
         (player, sent, events)
     }
 

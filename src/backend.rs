@@ -61,6 +61,8 @@ const REFUSALS: u32 = 3;
 
 #[derive(Debug)]
 pub enum Cmd {
+    /// Soloist's equalizer changed; it reads it only when it starts.
+    Retune(crate::soloist::Tuning),
     /// Sign in, or retry the connection right away when offline.
     Connect,
     Logout,
