@@ -529,8 +529,7 @@ impl Player {
             }
             Cmd::Play { context, track } => {
                 let played = if context == track {
-                    // A song on its own is no list of Spotify's.
-                    connect.play_songs(&[track.clone()], &track).await
+                    connect.play_song(&track).await
                 } else {
                     connect.play(&context, &track).await
                 };

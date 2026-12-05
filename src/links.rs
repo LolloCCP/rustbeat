@@ -16,6 +16,13 @@ pub fn uri_of(text: &str) -> Option<String> {
     valid.then(|| format!("spotify:{kind}:{id}"))
 }
 
+/// The open.spotify.com link of a song (or album, playlist, artist), for sharing.
+pub fn web_link(uri: &str) -> Option<String> {
+    let uri = uri_of(uri)?;
+    let (kind, id) = uri.strip_prefix("spotify:")?.split_once(':')?;
+    Some(format!("https://open.spotify.com/{kind}/{id}"))
+}
+
 /// What a link is to, and its id.
 fn parts(text: &str) -> Option<(&str, &str)> {
     let (kind, id) = match text.trim().strip_prefix("spotify:") {
@@ -172,7 +179,7 @@ pub fn handle(exe: &Path, on: bool) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{jam_of, split_command, uri_of};
+    use super::{jam_of, split_command, uri_of, web_link};
 
     #[test]
     fn jam_invites_go_to_the_spotify_app() {
@@ -185,6 +192,13 @@ mod tests {
         assert_eq!(uri_of("spotify:socialsession:Ab3"), None, "not something Rustbeat opens");
         assert_eq!(split_command(r#""C:\Spot ify\Spotify.exe" --protocol-uri="%1""#), (r"C:\Spot ify\Spotify.exe", r#"--protocol-uri="%1""#));
         assert_eq!(split_command(r"C:\Spotify.exe %1"), (r"C:\Spotify.exe", "%1"));
+    }
+
+    #[test]
+    fn uris_become_web_links() {
+        let id = "4uLU6hMCjMI75M1A2tKUQC";
+        assert_eq!(web_link(&format!("spotify:track:{id}")).as_deref(), Some(format!("https://open.spotify.com/track/{id}").as_str()));
+        assert_eq!(web_link("C:/music/song.mp3"), None);
     }
 
     #[test]

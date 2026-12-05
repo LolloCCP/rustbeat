@@ -1498,6 +1498,14 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.choose_playlist(&ui.track_uri.clone());
         }
     }));
+    app.on_copy_link(|uri| with_ui(|ui| {
+        let uri = if uri.is_empty() { ui.track_uri.clone() } else { uri.into() };
+        ui.toast(match links::web_link(&uri).map(|link| copy(&link)) {
+            Some(Ok(())) => "Song link copied.",
+            Some(Err(_)) => "The link could not be copied.",
+            None => "Only Spotify songs have a link to share.",
+        });
+    }));
     app.on_new_playlist(|name, track| with_ui(|ui| {
         if !name.trim().is_empty() {
             let _ = ui.tx.send(Cmd::NewPlaylist { name: name.trim().into(), track: track.into() });

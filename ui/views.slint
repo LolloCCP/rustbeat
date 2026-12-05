@@ -32,6 +32,7 @@ export component Row inherits Rectangle {
     callback enqueue();
     callback like(bool);
     callback add-to();
+    callback share();
     callback open(string, string);
     callback need-cover(string);
     property <length> slide: root.lit ? 8px : 0px;
@@ -125,6 +126,10 @@ export component Row inherits Rectangle {
             if root.can-save: VerticalLayout {
                 alignment: center;
                 Icon { opacity: root.lit ? 1 : 0; glyph: "\u{ecc8}"; label: "Add to playlist: " + item.title; size: 13px; clicked => { root.add-to(); } }
+            }
+            if root.can-save: VerticalLayout {
+                alignment: center;
+                Icon { opacity: root.lit ? 1 : 0; glyph: "\u{e71b}"; label: "Copy song link: " + item.title; size: 13px; clicked => { root.share(); } }
             }
             // Mouse only; the buttons beside it do the same from the keyboard.
             // shortcut: the list doesn't scroll while dragging, so a song goes at most a screen at a time; scroll in steps for longer moves.

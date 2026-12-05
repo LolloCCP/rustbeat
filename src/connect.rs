@@ -47,6 +47,11 @@ impl Connect {
         self.send(&self.soloist, play(json!({ "pages": [{ "tracks": songs }] }), track)).await
     }
 
+    /// A song on its own, named as its own context so Spotify's autoplay has a song to follow on from.
+    pub async fn play_song(&self, uri: &str) -> Result<(), Error> {
+        self.send(&self.soloist, play(json!({ "uri": uri, "url": format!("context://{uri}"), "pages": [{ "tracks": [{ "uri": uri }] }] }), uri)).await
+    }
+
     /// Goes on here with what plays, or last played, on another device.
     pub async fn take_over(&self) -> Result<(), Error> {
         let transfer_options = TransferOptions { restore_paused: Some("resume".into()), ..Default::default() };

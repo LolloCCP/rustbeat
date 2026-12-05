@@ -124,6 +124,8 @@ export component App inherits Window {
     // Opens the playlist chooser for a song; empty makes a playlist without one.
     callback choose-playlist(string);
     callback add-playing();
+    // Copies a song's Spotify link; an empty URI means the song playing.
+    callback copy-link(string);
     in-out property <bool> picker-open;
     in-out property <string> picker-track;
     in property <[Card]> picker-lists;
@@ -611,6 +613,7 @@ export component App inherits Window {
                                     move-down => { root.move-song(i, i + 1); }
                                     like(on) => { root.like(r.uri, on); }
                                     add-to => { root.choose-playlist(r.uri); }
+                                    share => { root.copy-link(r.uri); }
                                     open(name, uri) => { root.show-list(uri, ""); root.open(name, uri); }
                                     need-cover(id) => { root.need-picture(0, id); }
                                 }
@@ -765,6 +768,10 @@ export component App inherits Window {
                         if !root.offline && root.track-title != "": VerticalLayout {
                             alignment: center;
                             Icon { glyph: "\u{ecc8}"; size: 14px; label: "Add to playlist"; clicked => { root.add-playing(); } }
+                        }
+                        if !root.offline && root.track-title != "": VerticalLayout {
+                            alignment: center;
+                            Icon { glyph: "\u{e71b}"; size: 14px; label: "Copy song link"; clicked => { root.copy-link(""); } }
                         }
                     }
                     VerticalLayout {
