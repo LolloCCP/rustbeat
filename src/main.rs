@@ -100,6 +100,8 @@ struct Ui {
     link: Option<String>,
     tiles: Rc<VecModel<Card>>,
     shelves: Vec<Rc<VecModel<Card>>>,
+    /// What a search found besides songs.
+    found: Rc<VecModel<Card>>,
     /// Start of each lyrics line. Belongs to `lyrics_uri`.
     lyrics: Vec<u32>,
     lyrics_uri: String,
@@ -430,6 +432,7 @@ impl Ui {
         };
         fill(&self.playlists);
         fill(&self.tiles);
+        fill(&self.found);
         self.shelves.iter().for_each(|s| fill(s));
         if kind == SMALL {
             for (i, mut row) in self.rows.iter().enumerate() {
@@ -449,7 +452,7 @@ impl Ui {
     fn redraw_pictures(&mut self) {
         self.pictures.clear();
         let mut wanted = Vec::new();
-        for cards in [&self.playlists, &self.tiles].into_iter().chain(&self.shelves) {
+        for cards in [&self.playlists, &self.tiles, &self.found].into_iter().chain(&self.shelves) {
             for (i, mut card) in cards.iter().enumerate() {
                 if std::mem::take(&mut card.has_picture) {
                     wanted.push((card.kind, card.picture_id.to_string()));
@@ -990,6 +993,7 @@ impl Ui {
             Event::NoHome(note) => app.set_home_note(note.into()),
             Event::List { title, context } => {
                 self.rows.set_vec(vec![]);
+                self.found.set_vec(vec![]);
                 // The queue refreshes by itself and must not close the home page.
                 let refresh = title == "Up next" && app.get_list_title() == "Up next";
                 if !refresh {
@@ -1026,6 +1030,10 @@ impl Ui {
                 // A list too short to scroll would never ask for its next chunk.
                 if self.rows.row_count() < 60 {
                     app.invoke_more();
+                }
+                if let Some(query) = app.get_list_context().strip_prefix(backend::SEARCH) {
+                    let query = form_urlencoded::parse(query.as_bytes()).next().map(|(q, _)| q.into_owned()).unwrap_or_default();
+                    self.found.set_vec(found(self.rows.iter(), self.playlists.iter(), &query));
                 }
             }
             Event::ListDone => {
@@ -1105,6 +1113,33 @@ impl Ui {
             }
         }
     }
+}
+
+/// Spotify-style top results: one's playlists named like the search, then the artists and albums
+/// of the songs found.
+// shortcut: artists and albums come from the songs, as Spotify's search API refuses this client;
+// artists get no picture and albums only the small cover. Search them directly if that opens up.
+fn found(rows: impl Iterator<Item = TrackRow>, playlists: impl Iterator<Item = Card>, query: &str) -> Vec<Card> {
+    let query = query.trim().to_lowercase();
+    let mut cards: Vec<Card> = playlists
+        .filter(|p| !query.is_empty() && p.title.to_lowercase().contains(&query))
+        .take(4)
+        .map(|p| Card { subtitle: "Playlist".into(), kind: 1, picture: Default::default(), has_picture: false, ..p })
+        .collect();
+    let (mut artists, mut albums) = (Vec::new(), Vec::new());
+    for r in rows {
+        // The first one named; artist_uri is theirs too.
+        let artist = r.artist.split(", ").next().unwrap_or_default();
+        if r.artist_uri.starts_with("spotify:artist:") && artists.len() < 4 && !artists.iter().any(|c: &Card| c.uri == r.artist_uri) {
+            artists.push(Card { title: artist.into(), subtitle: "Artist".into(), uri: r.artist_uri.clone(), kind: 2, ..Default::default() });
+        }
+        if r.album_uri.starts_with("spotify:album:") && albums.len() < 6 && !albums.iter().any(|c: &Card| c.uri == r.album_uri) {
+            albums.push(Card { title: r.album.clone(), subtitle: format!("Album · {artist}").into(), uri: r.album_uri.clone(), picture_id: r.cover_id.clone(), kind: 1, ..Default::default() });
+        }
+    }
+    cards.extend(artists);
+    cards.extend(albums);
+    cards
 }
 
 fn card(c: backend::Card, kind: i32) -> Card {
@@ -1408,9 +1443,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let tray = Tray::new()?;
     let rows = Rc::new(VecModel::default());
     app.set_rows(rows.clone().into());
-    let (playlists, tiles) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
+    let (playlists, tiles, found) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     app.set_playlists(playlists.clone().into());
     app.set_tiles(tiles.clone().into());
+    app.set_found(found.clone().into());
     app.set_message("Starting…".into());
     app.set_busy(true);
 
@@ -2020,6 +2056,7 @@ fn main() -> Result<(), slint::PlatformError> {
         link: None,
         tiles,
         shelves: vec![],
+        found,
         lyrics: vec![],
         lyrics_uri: String::new(),
         shared: shared.clone(),
@@ -2093,6 +2130,18 @@ fn look_for_versions(data_dir: &std::path::Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn search_finds_playlists_artists_and_albums_once() {
+        use super::{Card, TrackRow};
+        let song = |artist: &str, artist_uri: &str, album_uri: &str| TrackRow { artist: artist.into(), artist_uri: artist_uri.into(), album: "Discovery".into(), album_uri: album_uri.into(), cover_id: "ab".into(), ..Default::default() };
+        let rows = [song("Daft Punk, Pharrell", "spotify:artist:dp", "spotify:album:d"), song("Daft Punk", "spotify:artist:dp", "spotify:album:d"), song("Me", "", "local:album:x")];
+        let playlists = [Card { title: "Best of DAFT punk".into(), uri: "spotify:playlist:p".into(), ..Default::default() }, Card { title: "Jazz".into(), ..Default::default() }];
+        let found = super::found(rows.into_iter(), playlists.into_iter(), " daft ");
+        let shown: Vec<_> = found.iter().map(|c| (c.title.as_str(), c.subtitle.as_str(), c.kind)).collect();
+        assert_eq!(shown, [("Best of DAFT punk", "Playlist", 1), ("Daft Punk", "Artist", 2), ("Discovery", "Album · Daft Punk", 1)]);
+        assert_eq!(found[2].picture_id, "ab");
+    }
+
     #[test]
     fn lyrics_follow_the_position() {
         let starts = [1000, 2000, 2000, 5000];

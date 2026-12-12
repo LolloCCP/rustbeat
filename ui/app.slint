@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, Custom, Scene, Playing, Backdrop, Glass, KeyFocus, Icon, Pill, Switch, PlayButton, Bar, Cover, Link, Transport, Timeline, SearchBox } from "glass.slint";
-import { Card, Shelf, HomeView, LibraryItem } from "home.slint";
+import { Card, Shelf, ShelfView, HomeView, LibraryItem } from "home.slint";
 import { ThemeCard, Version, TrackRow, Row, NowPlaying, SettingsView } from "views.slint";
 
 export { Theme, Custom, Scene, Playing, ThemeCard, Version, TrackRow, Card, Shelf }
@@ -81,6 +81,8 @@ export component App inherits Window {
     in property <[Card]> playlists;
     in property <[Card]> tiles;
     in property <[Shelf]> shelves;
+    // Artists, albums and playlists shown above the songs of a search.
+    in property <[Card]> found;
     in property <string> greeting: "Welcome";
     in-out property <string> home-note;
     in-out property <bool> home-open: true;
@@ -565,6 +567,13 @@ export component App inherits Window {
                             // Aims past the top: the list shifts a little while rows come and go on the way.
                             if !root.settings-open && root.scrolled > 900px: VerticalLayout { alignment: center; Icon { glyph: "\u{e74a}"; label: "Back to top"; clicked => { if (Theme.motion) { root.glide(root.scrolled / 1px * 1.2 + 100); } else { root.reset-scroll(); } } } }
                             if !root.settings-open && root.rows.length > 0: VerticalLayout { alignment: center; PlayButton { size: 50px; clicked => { root.play(root.rows[0].uri); } } }
+                        }
+                        if !root.settings-open && root.list-shown && root.found.length > 0: ShelfView {
+                            shelf: { title: "Artists, albums and playlists", cards: root.found };
+                            near: true;
+                            open(c) => { root.open-card(c); }
+                            play(uri) => { root.play-list(uri); }
+                            need-picture(kind, id) => { root.need-picture(kind, id); }
                         }
                         area := Rectangle {
                             vertical-stretch: 1;
