@@ -9,7 +9,6 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use cpal::traits::{DeviceTrait, HostTrait};
 use futures_util::{SinkExt, StreamExt};
 use librespot_core::{Error, cache::Cache};
 use serde_json::{Value, json};
@@ -24,14 +23,13 @@ use crate::{
     announce::{self, Announcer},
     backend::{Cmd, Emit, End, Event, Jam, Library},
     connect::Connect,
-    settings::{BANDS, Settings},
+    settings::{BANDS, Settings, Shared},
+    speaker::{self, OUTPUT_CHECK},
 };
 
 const QUEUE_SHOWN: usize = 80;
 /// Without being asked, Soloist tells only so much of the queue.
 const QUEUE_TOLD: usize = 10;
-/// How often to look whether Windows plays somewhere else now.
-pub const OUTPUT_CHECK: Duration = Duration::from_secs(2);
 /// How often to look for a Jam.
 pub const JAM_CHECK: Duration = Duration::from_secs(15);
 /// A paired Soloist says it isn't signed in, too, until it has reached Spotify.
@@ -107,11 +105,6 @@ fn run_tool(program: &str, options: &[&str], rest: &[&std::ffi::OsStr]) -> Resul
 }
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// The name of what Windows plays through, such as the earbuds that were just connected.
-pub fn output() -> Option<String> {
-    cpal::default_host().default_output_device()?.name().ok()
-}
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -236,7 +229,7 @@ fn tuned(prefs: &str, tuning: Tuning) -> String {
     kept.into_iter().chain(wanted.into_iter().map(|(key, value)| format!("{key}={value}"))).map(|l| l + "\n").collect()
 }
 
-async fn launch(setup: &Setup, data_dir: &Path, tuning: Tuning) -> Result<(Child, Socket), Error> {
+async fn launch(setup: &Setup, data_dir: &Path, tuning: Tuning, speaker: &str) -> Result<(Child, Socket), Error> {
     let state = data_dir.join("soloist-state");
     std::fs::create_dir_all(&state)?;
     // Worse sound is better than none.
@@ -246,12 +239,16 @@ async fn launch(setup: &Setup, data_dir: &Path, tuning: Tuning) -> Result<(Child
     let port_file = state.join("ws.port");
     // Left behind if Soloist was killed; it would point at a port that is gone.
     let _ = std::fs::remove_file(&port_file);
+    let wanted = speaker.to_owned();
+    // Without one, Soloist plays where Windows does.
+    let endpoint = tokio::task::spawn_blocking(move || speaker::endpoint(&wanted)).await.ok().flatten();
     let mut child = Command::new(&setup.exe)
         .args(["--device-name", "Rustbeat", "--ws", "127.0.0.1:0", "--cache-size", "500", "--api-key", &setup.key])
         .arg("--data-dir")
         .arg(&state)
         .arg("--cache-dir")
         .arg(data_dir.join("soloist-cache"))
+        .args(endpoint.iter().flat_map(|id| ["--audio-device", id]))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -284,11 +281,13 @@ pub async fn run(
     setup: &Setup,
     data_dir: &Path,
     mut tuning: Tuning,
+    shared: &Shared,
 ) -> Result<End, Error> {
-    let mut playing_on = tokio::task::spawn_blocking(output).await.ok().flatten();
+    let mut speaker = shared.lock().speaker.clone();
+    let mut playing_on = speaker::current(shared).await;
     let mut retuned = None;
     let (mut child, socket) = {
-        let starting = launch(setup, data_dir, tuning);
+        let starting = launch(setup, data_dir, tuning, &speaker);
         tokio::pin!(starting);
         loop {
             tokio::select! {
@@ -316,7 +315,7 @@ pub async fn run(
     // Changed while it was starting with the old one.
     if let Some(t) = retuned.filter(|t| *t != tuning) {
         tuning = t;
-        relaunch(&mut player, &mut child, setup, data_dir, tuning).await?;
+        relaunch(&mut player, &mut child, setup, data_dir, tuning, &speaker).await?;
     }
 
     loop {
@@ -326,12 +325,13 @@ pub async fn run(
                 player.ask_to_pair(SIGN_IN);
                 announcer = if player.paired == Some(true) { None } else { announced(announcer.take(), child.id()).await };
                 // Soloist stays on the output it started with and can't be told to change it.
-                let now = tokio::task::spawn_blocking(output).await.ok().flatten();
+                let now = speaker::current(shared).await;
                 if now.is_none() || now == playing_on {
                     continue;
                 }
                 playing_on = now;
-                relaunch(&mut player, &mut child, setup, data_dir, tuning).await?;
+                speaker = shared.lock().speaker.clone();
+                relaunch(&mut player, &mut child, setup, data_dir, tuning, &speaker).await?;
             }
             _ = jam_check.tick() => {
                 let (session, tx) = (library.session.clone(), jam_tx.clone());
@@ -376,7 +376,7 @@ pub async fn run(
                     Some(Cmd::Retune(t)) => {
                         if t != tuning {
                             tuning = t;
-                            relaunch(&mut player, &mut child, setup, data_dir, tuning).await?;
+                            relaunch(&mut player, &mut child, setup, data_dir, tuning, &speaker).await?;
                         }
                         continue;
                     }
@@ -407,12 +407,12 @@ pub async fn run(
 }
 
 /// Starts Soloist again where it was: it reads its settings, and picks its output, only when it starts.
-async fn relaunch(player: &mut Player, child: &mut Child, setup: &Setup, data_dir: &Path, tuning: Tuning) -> Result<(), Error> {
+async fn relaunch(player: &mut Player, child: &mut Child, setup: &Setup, data_dir: &Path, tuning: Tuning, speaker: &str) -> Result<(), Error> {
     player.remember();
     if let Err(e) = child.kill().await {
         log::warn!("soloist: {e}");
     }
-    let (new_child, socket) = launch(setup, data_dir, tuning).await?;
+    let (new_child, socket) = launch(setup, data_dir, tuning, speaker).await?;
     (*child, player.socket) = (new_child, socket);
     (player.paired, player.told_volume) = (None, None);
     Ok(())
@@ -985,7 +985,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rustbeat-launch-{}", std::process::id()));
         // Any program that doesn't know these options ends with an error.
         let exe = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("where.exe");
-        let failed = launch(&Setup { exe, key: "k".into() }, &dir, Tuning::default()).await.err().expect("must fail");
+        let failed = launch(&Setup { exe, key: "k".into() }, &dir, Tuning::default(), "").await.err().expect("must fail");
         assert!(failed.to_string().contains("API key"), "{failed}");
         std::fs::remove_dir_all(&dir).unwrap();
     }

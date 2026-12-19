@@ -792,6 +792,8 @@ export component SettingsView inherits ScrollView {
     in property <[float]> eq;
     in property <[string]> presets;
     in property <int> bitrate;
+    in property <[string]> speakers;
+    in property <string> speaker;
     in property <bool> normalise;
     in property <bool> tray;
     in property <bool> autoplay;
@@ -837,6 +839,7 @@ export component SettingsView inherits ScrollView {
     callback set-band(int, float);
     callback set-preset(int);
     callback set-bitrate(int);
+    callback set-speaker(string);
     callback set-normalise(bool);
     callback set-tray(bool);
     callback set-autoplay(bool);
@@ -936,6 +939,14 @@ export component SettingsView inherits ScrollView {
             }
             key := SecretBox { visible: root.soloist-step == 2; height: self.visible ? 36px : 0px; label: "Or paste it here and press Enter"; accepted(k) => { root.new-key = false; root.soloist-key(k); } }
             if root.player-note != "": Text { text: root.player-note; color: Theme.accent; wrap: word-wrap; }
+        }
+        Section {
+            text: "Speaker";
+            for name in root.speakers: HorizontalLayout {
+                alignment: start;
+                Pill { quiet: true; text: name == "" ? "Same as Windows" : name; selected: root.speaker == name; clicked => { root.set-speaker(name); } }
+            }
+            Text { text: "While the chosen speaker isn't connected, the one Windows uses plays."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
         }
         Section {
             text: "Offline";

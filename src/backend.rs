@@ -480,7 +480,7 @@ async fn connected(
                 }
                 *retry = Duration::from_secs(5);
                 let tuning = soloist::Tuning::of(&shared.lock());
-                let end = soloist::run(&mut library, rx, emit, cache, &setup, data_dir, tuning).await;
+                let end = soloist::run(&mut library, rx, emit, cache, &setup, data_dir, tuning, shared).await;
                 emit(Event::Stopped);
                 session.shutdown();
                 return match end {
@@ -508,20 +508,20 @@ async fn connected(
             ..Default::default()
         }
     };
-    let eq_settings = shared.clone();
+    let sound_settings = shared.clone();
     let player = Player::new(
         player_config,
         session.clone(),
         mixer.get_soft_volume(),
         move || {
-            let out: Box<dyn audio_backend::Sink> = match crate::resample::Out::open() {
+            let out: Box<dyn audio_backend::Sink> = match crate::resample::Out::open(sound_settings.clone()) {
                 Ok(out) => Box::new(out),
                 Err(e) => {
                     log::warn!("Falling back to librespot's own output: {e}");
                     sink(None, AudioFormat::F32)
                 }
             };
-            Box::new(EqSink::new(out, eq_settings))
+            Box::new(EqSink::new(out, sound_settings))
         },
     );
     let mut events = player.get_player_event_channel();

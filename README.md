@@ -40,6 +40,8 @@ Can't connect? `cargo test probe -- --ignored --nocapture` prints why this netwo
 The built-in player and Offline convert songs to the rate your sound device runs at (mostly 48 kHz) with a windowed-sinc
 filter, instead of rodio's linear one, which dulls the highs.
 
+Settings > Speaker plays through one output of yours instead of the one Windows uses.
+
 Through Soloist, Rustbeat asks for lossless and turns Spotify's loudness normalization off (or on, with "Same volume for
 every song"). That uses undocumented lines of Soloist's settings, which an update may change.
 

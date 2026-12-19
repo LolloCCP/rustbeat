@@ -1,7 +1,7 @@
 //! Windowed-sinc sample rate conversion. Windows' shared mode only takes the device's own rate (mostly 48 kHz), and
 //! rodio's linear conversion to it dulls the highs and folds noise back into the audible band.
 
-use std::{f64::consts::PI, thread, time::Duration};
+use std::{f64::consts::PI, sync::{Arc, atomic::Ordering}, thread, time::Duration};
 
 use librespot_playback::{
     NUM_CHANNELS, SAMPLE_RATE,
@@ -9,7 +9,9 @@ use librespot_playback::{
     convert::Converter,
     decoder::AudioPacket,
 };
-use rodio::{OutputStream, OutputStreamBuilder, Source, buffer::SamplesBuffer};
+use rodio::{OutputStream, Source, buffer::SamplesBuffer};
+
+use crate::{settings::Shared, speaker};
 
 /// Input frames on each side of an output frame.
 const HALF: usize = 32;
@@ -141,16 +143,41 @@ pub struct Out {
     _stream: OutputStream,
     resampler: Option<Resampler>,
     rate: u32,
+    shared: Arc<Shared>,
+    seen: u32,
+    speaker: String,
 }
 
 impl Out {
-    pub fn open() -> Result<Self, rodio::StreamError> {
-        let mut stream = OutputStreamBuilder::from_default_device()?.with_sample_rate(SAMPLE_RATE).open_stream_or_fallback()?;
+    pub fn open(shared: Arc<Shared>) -> Result<Self, rodio::StreamError> {
+        let seen = shared.eq_version.load(Ordering::Acquire);
+        let speaker = shared.lock().speaker.clone();
+        let mut stream = speaker::open(&speaker)?.with_sample_rate(SAMPLE_RATE).open_stream_or_fallback()?;
         stream.log_on_drop(false);
         let rate = stream.config().sample_rate();
         let resampler = (rate != SAMPLE_RATE).then(|| Resampler::new(SAMPLE_RATE, rate, NUM_CHANNELS as u16));
         log::info!("Audio device runs at {rate} Hz");
-        Ok(Self { sink: rodio::Sink::connect_new(stream.mixer()), _stream: stream, resampler, rate })
+        Ok(Self { sink: rodio::Sink::connect_new(stream.mixer()), _stream: stream, resampler, rate, shared, seen, speaker })
+    }
+
+    fn settings_changed(&self) -> bool {
+        self.shared.eq_version.load(Ordering::Acquire) != self.seen
+    }
+
+    /// Moves to another speaker when one was chosen.
+    fn follow_settings(&mut self) {
+        if !self.settings_changed() {
+            return;
+        }
+        self.seen = self.shared.eq_version.load(Ordering::Acquire);
+        let speaker = self.shared.lock().speaker.clone();
+        if speaker != self.speaker {
+            match Self::open(self.shared.clone()) {
+                Ok(new) => *self = new,
+                Err(e) => log::warn!("{speaker}: {e}"),
+            }
+            self.speaker = speaker;
+        }
     }
 }
 
@@ -167,6 +194,7 @@ impl Sink for Out {
     }
 
     fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
+        self.follow_settings();
         let samples = packet.samples().map_err(|e| SinkError::OnWrite(e.to_string()))?;
         let mut samples = converter.f64_to_f32(samples);
         if let Some(resampler) = &mut self.resampler {
@@ -176,7 +204,8 @@ impl Sink for Out {
         }
         self.sink.append(SamplesBuffer::new(NUM_CHANNELS as u16, self.rate, samples));
         // About half a second queued, as librespot's own sink keeps.
-        while self.sink.len() > 26 {
+        // An unplugged speaker never empties it, so another choice ends the wait.
+        while self.sink.len() > 26 && !self.settings_changed() {
             thread::sleep(Duration::from_millis(10));
         }
         Ok(())

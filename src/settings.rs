@@ -33,6 +33,8 @@ pub struct Settings {
     /// Play the files in `music`, without Spotify.
     pub offline: bool,
     pub music: String,
+    /// The name of the output to play through; empty for the one Windows uses.
+    pub speaker: String,
     pub eq_on: bool,
     pub eq: [f32; BANDS],
     /// The release to stay on; empty for always the newest.
@@ -55,7 +57,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { bitrate: 320, normalise: false, tray: true, tint: 0.2, motion: true, theme: "glass".into(), custom: [[30, 34, 54], [255, 150, 80]], soloist: false, offline: false, music: music_folder(), eq_on: false, eq: [0.; BANDS], version: String::new(), updates: true, stage: 1, gpu: true, links: false, lyric_lines: 0, autoplay: true, recent: vec![] }
+        Self { bitrate: 320, normalise: false, tray: true, tint: 0.2, motion: true, theme: "glass".into(), custom: [[30, 34, 54], [255, 150, 80]], soloist: false, offline: false, music: music_folder(), speaker: String::new(), eq_on: false, eq: [0.; BANDS], version: String::new(), updates: true, stage: 1, gpu: true, links: false, lyric_lines: 0, autoplay: true, recent: vec![] }
     }
 }
 
@@ -73,11 +75,11 @@ impl Settings {
     }
 
     fn text(&self) -> String {
-        let Self { bitrate, normalise, tray, tint, motion, theme, custom, soloist, offline, music, eq_on, eq, version, updates, stage, gpu, links, lyric_lines, autoplay, recent } = self;
+        let Self { bitrate, normalise, tray, tint, motion, theme, custom, soloist, offline, music, speaker, eq_on, eq, version, updates, stage, gpu, links, lyric_lines, autoplay, recent } = self;
         let custom = custom.map(hex).join(",");
         let eq = eq.map(|g| g.to_string()).join(",");
         let recent: String = recent.iter().map(|q| format!("recent={q}\n")).collect();
-        format!("bitrate={bitrate}\nnormalise={normalise}\ntray={tray}\ntint={tint}\nmotion={motion}\ntheme={theme}\ncustom={custom}\nsoloist={soloist}\noffline={offline}\nmusic={music}\neq_on={eq_on}\neq={eq}\nversion={version}\nupdates={updates}\nstage={stage}\ngpu={gpu}\nlinks={links}\nlyric_lines={lyric_lines}\nautoplay={autoplay}\n{recent}")
+        format!("bitrate={bitrate}\nnormalise={normalise}\ntray={tray}\ntint={tint}\nmotion={motion}\ntheme={theme}\ncustom={custom}\nsoloist={soloist}\noffline={offline}\nmusic={music}\nspeaker={speaker}\neq_on={eq_on}\neq={eq}\nversion={version}\nupdates={updates}\nstage={stage}\ngpu={gpu}\nlinks={links}\nlyric_lines={lyric_lines}\nautoplay={autoplay}\n{recent}")
     }
 
     fn parse(text: &str) -> Self {
@@ -98,6 +100,7 @@ impl Settings {
                 "soloist" => s.soloist = flag(s.soloist),
                 "offline" => s.offline = flag(s.offline),
                 "music" => s.music = value.to_owned(),
+                "speaker" => s.speaker = value.to_owned(),
                 "version" => s.version = value.trim().to_owned(),
                 "stage" => s.stage = value.parse().ok().filter(|v| *v < STAGES).unwrap_or(s.stage),
                 "updates" => s.updates = flag(s.updates),
@@ -178,7 +181,7 @@ mod tests {
 
     #[test]
     fn what_is_saved_is_what_loads() {
-        let mut s = Settings { bitrate: 96, normalise: true, tray: false, tint: 0.5, motion: false, theme: "paper".into(), custom: [[0, 1, 2], [253, 254, 255]], soloist: true, offline: true, music: r"D:\My music=loud, été".into(), eq_on: true, version: "v0.1.2".into(), updates: false, stage: 3, gpu: false, lyric_lines: 5, autoplay: false, recent: vec!["AC/DC = loud, été".into(), "piano".into()], ..Default::default() };
+        let mut s = Settings { bitrate: 96, normalise: true, tray: false, tint: 0.5, motion: false, theme: "paper".into(), custom: [[0, 1, 2], [253, 254, 255]], soloist: true, offline: true, music: r"D:\My music=loud, été".into(), speaker: "Headphones (A=B)".into(), eq_on: true, version: "v0.1.2".into(), updates: false, stage: 3, gpu: false, lyric_lines: 5, autoplay: false, recent: vec!["AC/DC = loud, été".into(), "piano".into()], ..Default::default() };
         s.eq[3] = -4.5;
         assert_eq!(Settings::parse(&s.text()), s);
     }

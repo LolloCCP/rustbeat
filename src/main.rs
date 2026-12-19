@@ -16,6 +16,7 @@ mod sequence;
 mod settings;
 mod soloist;
 mod soundcloud;
+mod speaker;
 mod updater;
 
 use std::{
@@ -503,6 +504,17 @@ impl Ui {
         self.save.start(slint::TimerMode::SingleShot, Duration::from_millis(600), || with_ui(|ui| ui.save_settings()));
     }
 
+    /// Windows' own choice comes first, with an empty name.
+    fn show_speakers(&self, mut names: Vec<String>) {
+        names.insert(0, String::new());
+        let chosen = self.shared.lock().speaker.clone();
+        // Stays in the list while it isn't connected.
+        if !names.contains(&chosen) {
+            names.push(chosen);
+        }
+        self.app.set_speakers(ModelRc::new(VecModel::from_iter(names.into_iter().map(slint::SharedString::from))));
+    }
+
     /// Which of the setup steps are done.
     fn show_soloist(&self) {
         self.app.set_soloist_here(soloist::Setup::find_exe(&self.data_dir).is_some());
@@ -569,6 +581,7 @@ impl Ui {
         app.set_soloist(s.soloist);
         app.set_offline(s.offline);
         app.set_music(s.music.as_str().into());
+        app.set_speaker(s.speaker.as_str().into());
         app.set_recent(ModelRc::new(VecModel::from(s.recent.iter().map(|q| q.as_str().into()).collect::<Vec<slint::SharedString>>())));
         app.global::<Theme>().set_tint(s.tint);
         let [base, highlight] = s.custom.map(color);
@@ -1929,7 +1942,13 @@ fn main() -> Result<(), slint::PlatformError> {
             with_ui(|ui| ui.set_custom(which, color));
         }
     });
+    // The players notice the change by themselves.
+    app.on_set_speaker(|name| with_ui(|ui| ui.change_settings(|s| s.speaker = name.into())));
     app.on_settings_shown(|| {
+        std::thread::spawn(|| {
+            let names = speaker::names();
+            let _ = slint::invoke_from_event_loop(move || with_ui(|ui| ui.show_speakers(names)));
+        });
         let _ = slint::invoke_from_event_loop(|| with_ui(|ui| {
             ui.show_themes();
             ui.show_soloist();

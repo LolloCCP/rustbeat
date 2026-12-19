@@ -9,7 +9,7 @@ use std::{
 
 use librespot_core::cache::Cache;
 use librespot_playback::{config::VolumeCtrl, mixer::mappings::MappedCtrl};
-use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
+use rodio::{Decoder, OutputStream, Sink, Source};
 use symphonia::core::{
     io::MediaSourceStream,
     meta::{MetadataRevision, StandardTagKey},
@@ -23,7 +23,8 @@ use crate::{
     resample::Resampled,
     sequence::Sequence,
     settings::Shared,
-    soloist::{OUTPUT_CHECK, RESTART_AFTER_MS, output},
+    soloist::RESTART_AFTER_MS,
+    speaker::{self, OUTPUT_CHECK},
 };
 
 const EXTENSIONS: [&str; 4] = ["flac", "mp3", "oga", "ogg"];
@@ -188,19 +189,12 @@ pub async fn run(rx: &mut mpsc::UnboundedReceiver<Cmd>, emit: &Emit, cache: &Cac
     player.show_start(&dir);
     emit(Event::Ready);
 
-    let mut playing_on = tokio::task::spawn_blocking(output).await.ok().flatten();
     let mut end_check = tokio::time::interval(END_CHECK);
     let mut output_check = tokio::time::interval(OUTPUT_CHECK);
     loop {
         tokio::select! {
             _ = end_check.tick() => player.follow_up(),
-            _ = output_check.tick() => {
-                let now = tokio::task::spawn_blocking(output).await.ok().flatten();
-                if now.is_some() && now != playing_on {
-                    playing_on = now;
-                    player.reopen();
-                }
-            }
+            _ = output_check.tick() => player.follow_output().await,
             cmd = rx.recv() => match cmd {
                 Some(Cmd::Quit) | None => return End::Quit,
                 Some(Cmd::Logout) => return End::Logout,
@@ -236,6 +230,8 @@ pub struct Player {
     sink: Option<Sink>,
     /// Kept from song to song while they have the same sample rate.
     stream: Option<(u32, OutputStream)>,
+    /// The output that stream was opened on.
+    playing_on: Option<String>,
     /// The song that is loaded, and where in it the sink started.
     now: String,
     from: Duration,
@@ -246,7 +242,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(emit: Emit, shared: Arc<Shared>, volume: u16) -> Self {
-        Player { songs: vec![], emit, shared, sequence: Sequence::default(), sink: None, stream: None, now: String::new(), from: Duration::ZERO, repeat_song: false, volume, queue_shown: false }
+        Player { songs: vec![], emit, shared, sequence: Sequence::default(), sink: None, stream: None, playing_on: None, now: String::new(), from: Duration::ZERO, repeat_song: false, volume, queue_shown: false }
     }
 
     /// Plays a file from outside the music folder, by itself; a `cover.jpg` next to it is its cover.
@@ -316,7 +312,9 @@ impl Player {
         let rate = source.sample_rate();
         if self.stream.as_ref().is_none_or(|(old, _)| *old != rate) {
             self.stream = None;
-            let mut stream = OutputStreamBuilder::from_default_device()?.with_sample_rate(rate).open_stream_or_fallback()?;
+            let speaker = self.shared.lock().speaker.clone();
+            self.playing_on = speaker::output(&speaker);
+            let mut stream = speaker::open(&speaker)?.with_sample_rate(rate).open_stream_or_fallback()?;
             stream.log_on_drop(false);
             self.stream = Some((rate, stream));
         }
@@ -399,7 +397,14 @@ impl Player {
         self.show_position();
     }
 
-    /// Goes on where Windows plays now.
+    /// Goes on where Windows plays now, or on the speaker that was chosen.
+    pub async fn follow_output(&mut self) {
+        let now = speaker::current(&self.shared).await;
+        if self.stream.is_some() && now.is_some() && now != self.playing_on {
+            self.reopen();
+        }
+    }
+
     fn reopen(&mut self) {
         self.stream = None;
         if self.sink.is_some() {

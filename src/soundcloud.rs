@@ -12,6 +12,7 @@ use crate::{
     backend::{Cmd, Emit, Event, Row},
     local::{self, Player},
     settings::Shared,
+    speaker::OUTPUT_CHECK,
 };
 
 pub const PREFIX: &str = "/sc ";
@@ -29,10 +30,12 @@ pub async fn between(mut rx: mpsc::UnboundedReceiver<Cmd>, tx: mpsc::UnboundedSe
     let mut fetching: Option<JoinHandle<Fetched>> = None;
     let mut searching: Option<JoinHandle<()>> = None;
     let mut end_check = tokio::time::interval(local::END_CHECK);
+    let mut output_check = tokio::time::interval(OUTPUT_CHECK);
     loop {
         tokio::select! {
             () = tx.closed() => return,
             _ = end_check.tick(), if player.is_some() => player.as_mut().expect("checked").follow_up(),
+            _ = output_check.tick(), if player.is_some() => player.as_mut().expect("checked").follow_output().await,
             done = async { fetching.as_mut().expect("checked").await }, if fetching.is_some() => {
                 fetching = None;
                 match done.unwrap_or_else(|e| Err(e.to_string())) {
